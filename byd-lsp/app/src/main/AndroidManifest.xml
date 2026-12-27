@@ -14,6 +14,16 @@
     -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 
+    <!--
+      App → 微信进程内模块的签名级权限：只有同签名的应用（就是本 App）能下发指令 / 配置。
+      接收端在 HookReceiver.register 里带着这个权限注册；其它 App 即使知道 action 名
+      也发不进微信进程。
+    -->
+    <permission
+        android:name="xiaojw.byd.permission.IPC"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="xiaojw.byd.permission.IPC" />
+
     <!-- Android 11+ 包可见性：取码前要把微信切到前台，需要能查询它的启动 Intent -->
     <queries>
         <package android:name="com.tencent.mm" />
@@ -53,7 +63,14 @@
             </intent-filter>
         </activity>
 
-        <!-- 接收微信进程内模块回写的状态与日志（显式广播，无需 root） -->
+        <!--
+          接收微信进程内模块回写的状态与日志（显式广播，无需 root）。
+
+          exported 保持 true：发送方是微信进程（另一个 UID、另一份签名），
+          没法用签名级权限约束。因此 App 侧对所有内容都做了校验 ——
+          尤其是版本表（TableSanitizer 白名单），避免被别的 App 伪造一份表
+          再被 onResume 推回给模块。
+        -->
         <receiver
             android:name="xiaojw.byd.ui.StateReceiver"
             android:exported="true">

@@ -21,6 +21,7 @@ import java.util.Locale;
 
 import xiaojw.byd.core.BydConfig;
 import xiaojw.byd.core.Ipc;
+import xiaojw.byd.core.TableSanitizer;
 
 /**
  * 控制台侧持久化。
@@ -142,7 +143,15 @@ public final class AppStore {
             return;
         }
         try {
-            JSONObject table = new JSONObject(tableJson);
+            // 版本表最终会被模块拿去反射调用（类名 / 方法名），这里先过一遍白名单：
+            // 这份表除了模块推来的，也可能被其它 App 用同名广播伪造，
+            // 落盘前清掉不合法的条目，避免污染配置再被 onResume 推回微信进程。
+            String safeJson = TableSanitizer.sanitize(tableJson);
+            if (safeJson.isEmpty()) {
+                appendDiagnostic(c, "WARN", "收到的版本表类名/方法名不合法，已整表丢弃（不覆盖已有配置）");
+                return;
+            }
+            JSONObject table = new JSONObject(safeJson);
             if (table.length() == 0) {                     // 空表不覆盖
                 appendDiagnostic(c, "WARN", "收到空白的版本表，忽略");
                 return;

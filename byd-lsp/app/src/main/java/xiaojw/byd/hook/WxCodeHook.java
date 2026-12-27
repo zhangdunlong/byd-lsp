@@ -214,6 +214,26 @@ public final class WxCodeHook {
     }
 
     /**
+     * 版本表里配置的类能不能拿来反射。
+     *
+     * 只做最低限度的安全判断：引导类加载器加载的（java.* / android.* 等）一律拒绝，
+     * 明显不属于微信的包前缀也拒绝；真正的「是不是微信的类」由调用方用
+     * classLoader 再核对一次（见 submitLogin）。
+     */
+    private static boolean classUsable(Class<?> c) {
+        if (c == null) return false;
+        if (c.getClassLoader() == null) return false;   // 引导类加载器：系统类
+        String n = c.getName();
+        if (n.startsWith("java.") || n.startsWith("javax.") || n.startsWith("android.")
+                || n.startsWith("androidx.") || n.startsWith("dalvik.") || n.startsWith("sun.")
+                || n.startsWith("kotlin.") || n.startsWith("org.json.") || n.startsWith("org.apache.")
+                || n.startsWith("de.robv.") || n.startsWith("io.github.linbailo.")) {
+            return false;
+        }
+        return true;
+    }
+
+    /**
      * 补一层「本机探测结果」。
      *
      * 控制台推来的配置里如果没有当前微信版本的条目（用户没保存过、或客户端把
@@ -410,6 +430,31 @@ public final class WxCodeHook {
         Class<?> a1Cls = cA1, a7Cls = cA7, cCls = cC, j1Cls = cJ1;
         note(trace, "加载类完成：" + loginTaskClassName + " / " + qualify(a1) + " / "
                 + qualify(a7) + " / " + c + " / " + j1);
+
+        // 安全兜底：版本表可能来自外部（控制台配置 / 探测结果 / 外置配置文件），
+        // 这里确认这几个类不是系统类 / 框架类 / Xposed 自身，
+        // 避免被指向别的类做任意反射调用。
+        Class<?>[] targets = { loginTaskCls, a1Cls, a7Cls, cCls, j1Cls };
+        for (Class<?> t : targets) {
+            if (t == null || !classUsable(t)) {
+                throw new CodeException("拒绝反射微信之外的类："
+                        + (t == null ? "null" : t.getName()), false);
+            }
+        }
+        // j1 上的静态入口必须是「本类声明的、无参的静态方法」
+        Method staticEntry = null;
+        for (Method m : j1Cls.getDeclaredMethods()) {
+            if (m.getName().equals(j1StaticMethod)
+                    && Modifier.isStatic(m.getModifiers())
+                    && m.getParameterTypes().length == 0) {
+                staticEntry = m;
+                break;
+            }
+        }
+        if (staticEntry == null) {
+            throw new CodeException("j1(" + j1 + ") 上没有无参静态方法 ." + j1StaticMethod
+                    + "()（版本表与当前微信不匹配）", false);
+        }
 
         // 字段名按角色映射，默认取自原 wxcode（o/p/s/v/t/u/A）；
         // 微信改过名字时可在「配置」页覆盖，不必重新编译

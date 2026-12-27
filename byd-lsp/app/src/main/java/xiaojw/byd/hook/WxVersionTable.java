@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 
 import xiaojw.byd.core.LogStore;
+import xiaojw.byd.core.TableSanitizer;
 
 /**
  * 微信版本适配表。
@@ -221,7 +222,8 @@ public final class WxVersionTable {
                         String role = k.next();
                         String fname = ltJson.optString(role, "");
                         if (fname.isEmpty()) lt.remove(role);
-                        else lt.put(role, fname);
+                        else if (TableSanitizer.safeFieldName(fname)) lt.put(role, fname);
+                        else LogStore.warn("版本表 " + ver + " 的 loginTask 字段名不合法，已忽略: " + role);
                     }
                 }
 
@@ -233,12 +235,26 @@ public final class WxVersionTable {
                         authoritativeMethods
                                 ? commonInstance
                                 : (existing != null ? existing.j1InstanceMethod : commonInstance));
+
+                // 版本表里的类名/方法名会被 WxCodeHook 直接拿去反射调用，属于可执行面。
+                // 不管是内置表、控制台配置、探测结果还是外置文件来的，合并后一律过白名单，
+                // 不合法的条目直接丢弃（宁可不生效，也不要把任意类名喂给 XposedHelpers）。
+                String mergedJ1 = o.optString("j1", existing != null ? existing.j1 : null);
+                String mergedC = o.optString("c", existing != null ? existing.c : null);
+                String mergedA1 = o.optString("a1", existing != null ? existing.a1 : null);
+                String mergedA7 = o.optString("a7", existing != null ? existing.a7 : null);
+                if (!TableSanitizer.entrySafe(mergedJ1, mergedC, mergedA1, mergedA7,
+                        mergedStatic, mergedInstance)) {
+                    LogStore.warn("版本表条目 " + ver + " 被丢弃：类名/方法名不合法");
+                    continue;
+                }
+
                 Entry merged = new Entry(
                         ver,
-                        o.optString("j1", existing != null ? existing.j1 : null),
-                        o.optString("c", existing != null ? existing.c : null),
-                        o.optString("a1", existing != null ? existing.a1 : null),
-                        o.optString("a7", existing != null ? existing.a7 : null),
+                        mergedJ1,
+                        mergedC,
+                        mergedA1,
+                        mergedA7,
                         mergedStatic,
                         mergedInstance,
                         o.optString("_note",

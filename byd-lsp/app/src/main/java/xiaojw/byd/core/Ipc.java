@@ -57,6 +57,17 @@ public final class Ipc {
 
     public static final String EXTRA_JSON = "json";
 
+    /**
+     * App → 模块进程的签名级权限。
+     *
+     * 模块在微信进程里动态注册的广播接收器以前是「导出 + 无权限」的：
+     * 设备上任何 App 只要知道 action 名就能给微信进程下发指令和配置
+     * （包括改版本表 → 让模块去反射调用任意类）。
+     * 这里加一道签名级权限：只有和本 App 同签名的应用才能发送，
+     * 接收端注册时带上它（见 HookReceiver.register）。
+     */
+    public static final String PERM_IPC = "xiaojw.byd.permission.IPC";
+
     public static final String CMD_SIGN_NOW   = "signNow";
     public static final String CMD_STOP       = "stop";
     public static final String CMD_CLEAR_LOGS = "clearLogs";
@@ -107,22 +118,29 @@ public final class Ipc {
 
     /** 发往微信进程内的模块（receiver 由模块动态注册） */
     public static void toHook(Context anyCtx, String action, String json) {
-        send(anyCtx, PKG_WECHAT, action, json);
+        send(anyCtx, PKG_WECHAT, action, json, PERM_IPC);
     }
 
-    /** 发往控制台 App（receiver 由清单声明） */
+    /**
+     * 发往控制台 App（receiver 由清单声明）。
+     *
+     * 这个方向不能要求签名权限：发送方是微信进程（另一个 UID、另一份签名），
+     * 它不可能持有我们的签名级权限。App 侧对收到的内容做了校验（版本表白名单等）。
+     */
     public static void toApp(Context anyCtx, String action, String json) {
-        send(anyCtx, PKG_MODULE, action, json);
+        send(anyCtx, PKG_MODULE, action, json, null);
     }
 
-    private static void send(Context ctx, String targetPkg, String action, String json) {
+    private static void send(Context ctx, String targetPkg, String action, String json,
+                             String receiverPermission) {
         if (ctx == null) return;
         try {
             Intent i = new Intent(action);
             i.setPackage(targetPkg);
             i.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
             if (json != null) i.putExtra(EXTRA_JSON, json);
-            ctx.sendBroadcast(i);
+            if (receiverPermission == null) ctx.sendBroadcast(i);
+            else ctx.sendBroadcast(i, receiverPermission);
         } catch (Throwable ignored) {
             // 广播是尽力而为的控制通道，失败不能影响签到主流程
         }

@@ -53,11 +53,15 @@ public final class HookReceiver {
         filter.addAction(Ipc.ACTION_CMD);
         filter.addAction(Ipc.ACTION_CONFIG);
 
-        // API 33 起必须显式声明接收动态广播的导出性
+        // API 33 起必须显式声明接收动态广播的导出性。
+        // 之前这里是 RECEIVER_EXPORTED 且不带权限：设备上任何 App 只要知道 action 名
+        // 就能给微信进程下发指令 / 配置（改版本表 → 反射调用任意类）。
+        // 现在同时挂签名级权限 Ipc.PERM_IPC：只有同签名的本 App 能发进来。
         if (Build.VERSION.SDK_INT >= 33) {
-            wechatCtx.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED);
+            wechatCtx.registerReceiver(receiver, filter, Ipc.PERM_IPC, null,
+                    Context.RECEIVER_NOT_EXPORTED);
         } else {
-            wechatCtx.registerReceiver(receiver, filter);
+            wechatCtx.registerReceiver(receiver, filter, Ipc.PERM_IPC, null);
         }
         LogStore.info("控制指令通道已就绪");
     }

@@ -2,9 +2,12 @@ package xiaojw.byd.ui;
 
 import android.app.Activity;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Bundle;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.webkit.WebViewClient;
 
 import xiaojw.byd.core.BydConfig;
 import xiaojw.byd.core.Ipc;
@@ -29,12 +32,25 @@ public final class MainActivity extends Activity {
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
-        s.setAllowFileAccess(true);                     // 需要读取 file:///android_asset/
+        // assets 用 file:///android_asset/ 读，不需要放开文件系统访问；
+        // 关掉后页面即使被注入也没法去读别的 file:// 路径
+        s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
         s.setAllowFileAccessFromFileURLs(false);
         s.setAllowUniversalAccessFromFileURLs(false);   // 页面不应访问任何远端
         s.setSupportZoom(false);
         s.setTextZoom(100);
+
+        // 只允许控制台页面自己：任何跳转（链接 / window.location / 重定向）一律拦下，
+        // 避免把带 BYDModule 桥的 WebView 导航到远端页面
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                Uri url = request == null ? null : request.getUrl();
+                String u = url == null ? "" : url.toString();
+                return !u.startsWith("file:///android_asset/");
+            }
+        });
 
         web.addJavascriptInterface(new WebBridge(this), "BYDModule");
         setContentView(web);
